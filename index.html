@@ -1120,10 +1120,32 @@ function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 // 7. FIXED-TIMESTEP LOOP (30 FPS)
 // ============================================================
 function update(dt) {
+  if (!match) return;
   if (crowdCheerTimer > 0) crowdCheerTimer = Math.max(0, crowdCheerTimer - dt);
 
   if (state === STATES.PRE_DELIVERY) {
     if (!match.userBatting) {
+      // Refresh variation buttons to match current bowler's archetype
+      const curArch = match.bowlers[match.curBowlerIdx].arch;
+      if (window._lastBowlArch !== curArch) {
+        window._lastBowlArch = curArch;
+        const vars = BOWL_VARS[curArch];
+        document.getElementById('bowl-vars').innerHTML = vars.map((v, i) =>
+          `<button class="cbtn ${i === 0 ? 'sel' : ''}" data-v="${i}">${v}</button>`
+        ).join('');
+        document.querySelectorAll('#bowl-vars button').forEach(b => b.onclick = () => {
+          input.bowlVarIdx = Number(b.dataset.v);
+          document.querySelectorAll('#bowl-vars button').forEach(x => x.classList.remove('sel'));
+          b.classList.add('sel');
+        });
+      }
+
+      // Teammates' overs: AI bowls automatically
+      if (match.curBowlerIdx !== 0) {
+        startDelivery(true);
+        return;
+      }
+
       input.relMeter += input.relDir * dt * 1.4;
       if (input.relMeter >= 1 || input.relMeter <= 0) input.relDir *= -1;
       document.getElementById('rel-fill').style.width = `${Math.round(input.relMeter * 100)}%`;
@@ -1143,6 +1165,25 @@ function update(dt) {
 
   if (state === STATES.BALL_IN_FLIGHT && ball) {
     ball.t += dt / ball.duration;
+
+    // AI Batting whenever user is fielding (your overs + teammates' overs)
+    if (!match.userBatting && !ball.hit && !ball.left && ball.t >= 0.88) {
+      const isWideLine = ball.x > 82 || ball.x < (match.isWhiteBall ? -58 : -78);
+      if (isWideLine) {
+        input.shotType = 'leave';
+        resolveBatContact();
+      } else {
+        input.creaseX = Math.max(-38, Math.min(38, ball.x + (Math.random() - 0.5) * 18));
+        input.foot = ball.pitchT < 0.52 ? 'back' : 'front';
+        const roll = Math.random();
+        input.shotType = roll < 0.25 ? 'loft' : roll < 0.78 ? 'ground' : 'defense';
+        input.shotAngle = (Math.random() - 0.5) * Math.PI * 1.4;
+        if (ball.t >= 0.94 + (Math.random() - 0.5) * 0.08) {
+          resolveBatContact();
+        }
+      }
+    }
+
     // Perspective interpolation from far stumps (y=112) to near popping crease (y=430)
     if (ball.t < ball.pitchT) {
       const f = ball.t / ball.pitchT;
