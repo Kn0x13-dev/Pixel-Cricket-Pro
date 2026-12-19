@@ -143,6 +143,9 @@
     display: flex; flex-direction: column; gap: 4px;
   }
   .pad-title { font-size: 9px; color: var(--gold); font-weight: bold; text-align: center; letter-spacing: 1px; }
+  #pad-bowl { padding: 4px 8px; gap: 8px; }
+  #pad-bowl .cbtn { padding: 3px 6px; font-size: 9px; min-width: 38px; }
+  #pad-bowl .btn { padding: 4px 10px; font-size: 11px; }
   .dpad-row { display: flex; gap: 4px; justify-content: center; align-items: center; }
   .cbtn {
     background: var(--cream); color: var(--ink);
@@ -860,21 +863,55 @@ const FIELDER_RING = [
 function initTopDownFielding(angle, power, isLoft, isEdge) {
   const vx = Math.sin(angle) * (120 + power * 185);
   const vy = -Math.cos(angle) * (80 + power * 115);
+
   const fielders = FIELDER_RING.map((p, idx) => ({
     id: idx, x: W/2 + p.x, y: H/2 + p.y, role: 'idle', anim: 0
   }));
 
-  // Estimate ball intercept to assign 1 Primary Chaser & 1 Backup Fielder (behind target stumps)
-  const estX = Math.max(W/2 - 390, Math.min(W/2 + 390, W/2 + vx * 1.4));
-  const estY = Math.max(H/2 - 195, Math.min(H/2 + 195, H/2 + vy * 1.4));
-  let primaryIdx = 0, bestD = 1e9;
+  // Simulate the ball's actual trajectory to find where it stops or crosses the rope
+  let simX = W/2, simY = H/2 + 26, simZ = isLoft ? 10 : 0;
+  let svx = vx, svy = vy, svz = isLoft ? (55 + power * 50) : 0;
+  const pathPoints = [];
+  const step = 0.05;
+
+  for (let t = 0; t < 2.8; t += step) {
+    simX += svx * step;
+    simY += svy * step;
+    if (simZ > 0 || svz > 0) {
+      svz -= 98 * step;
+      simZ += svz * step;
+      if (simZ <= 0) { simZ = 0; svz = 0; svx *= 0.72; svy *= 0.72; }
+    } else {
+      svx *= Math.pow(0.94, step * 30);
+      svy *= Math.pow(0.94, step * 30);
+    }
+    pathPoints.push({ x: simX, y: simY, z: simZ, t });
+    const nx = (simX - W/2) / 405, ny = (simY - H/2) / 210;
+    if (nx * nx + ny * ny >= 1.0) break;
+  }
+
+  // Pick the fielder who can reach a point on the ball's real path fastest
+  const chaseSpeed = 95 + save.fieldLv * 6;
+  let primaryIdx = 0, bestScore = 1e9;
+
   fielders.forEach((f, i) => {
-    const d = Math.hypot(f.x - estX, f.y - estY);
-    if (d < bestD) { bestD = d; primaryIdx = i; }
+    let minReachTime = 1e9;
+    for (const pt of pathPoints) {
+      // Skip aerial points too high to catch/intercept mid-flight
+      if (pt.z > 26) continue;
+      const dist = Math.hypot(f.x - pt.x, f.y - pt.y);
+      const runTime = dist / chaseSpeed;
+      const interceptTime = Math.max(pt.t, runTime);
+      if (interceptTime < minReachTime) minReachTime = interceptTime;
+    }
+    if (minReachTime < bestScore) {
+      bestScore = minReachTime;
+      primaryIdx = i;
+    }
   });
   fielders[primaryIdx].role = 'chaser';
 
-  // Backup fielder covers behind active stumps
+  // Pick a second fielder near the bowler's/keeper's end for backup
   let backupIdx = (primaryIdx + 1) % fielders.length, bestBD = 1e9;
   fielders.forEach((f, i) => {
     if (i === primaryIdx) return;
@@ -891,10 +928,9 @@ function initTopDownFielding(angle, power, isLoft, isEdge) {
     fielders,
     runsCompleted: 0,
     battersRunning: false,
-    runProgress: 0, // 0 = safe, 0..1 crossing
+    runProgress: 0,
     runDir: 1,
-    boundary: null,
-    summaryDone: false
+    boundary: null
   };
 }
 
@@ -1348,13 +1384,13 @@ function renderDeliveryView() {
   drawPlayerSprite(runX, bowlerPos.y || 110, bowlerPos.scale || 0.46, bowlKit, bowlerPos.frame, true, false);
 
   // Pitch marker crosshair (for user bowling or hint)
-  if (state === STATES.PRE_DELIVERY) {
+  if (!match.userBatting && state === STATES.PRE_DELIVERY) {
     const mx = W / 2 + input.bowlX * mirror;
-    const my = 116 + (318 - 116) * (input.bowlLen * input.bowlLen);
+    const my = 112 + (434 - 112) * input.bowlLen;
     ctx.strokeStyle = COL.gold; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(mx, my, 12, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(mx, my, 13, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my); ctx.stroke();
   }
-
   // Ball in flight
   if (ball) {
     const bx = W / 2 + ball.x * mirror;
@@ -1410,9 +1446,47 @@ function renderDeliveryView() {
   }
 }
 
+function drawMiniTopDownPlayer(x, y, kit, animPhase, isBatter = false, highlight = null) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 4, 8, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Animated running stride (legs)
+  const stride = animPhase ? Math.sin(animPhase) * 4 : 0;
+  ctx.fillStyle = kit.jersey;
+  ctx.fillRect(-5, -2 + stride, 4, 7);
+  ctx.fillRect(1, -2 - stride, 4, 7);
+
+  // Shoulders / Jersey
+  ctx.fillStyle = kit.jersey;
+  ctx.fillRect(-7, -10, 14, 10);
+  ctx.fillStyle = kit.accent;
+  ctx.fillRect(-7, -10, 14, 3);
+
+  // Helmet (batter) or Cap (fielder)
+  ctx.fillStyle = isBatter ? kit.accent : '#F3EBD8';
+  ctx.fillRect(-4, -15, 8, 6);
+
+  // Bat held by running batters
+  if (isBatter) {
+    ctx.fillStyle = '#D8AE68';
+    ctx.fillRect(6, -12, 3, 12);
+  }
+
+  // Chaser / Backup indicator ring
+  if (highlight) {
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 3, 11, 5, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function renderTopDownView() {
   ctx.drawImage(ovalCache, 0, 0);
-  // 2-frame low-compute cheering crowd wave on boundaries/wickets
   if (crowdCheerTimer > 0 && Math.floor(crowdCheerTimer * 6) % 2 === 0) {
     ctx.strokeStyle = COL.gold; ctx.lineWidth = 6;
     ctx.beginPath(); ctx.ellipse(W/2, H/2, 434, 232, 0, 0, Math.PI * 2); ctx.stroke();
@@ -1420,20 +1494,22 @@ function renderTopDownView() {
   const fs = fielderState;
   if (!fs) return;
 
-  // Batters running between creases
+  // Animated running batters between creases
   const p = fs.runProgress;
-  ctx.fillStyle = getKitColors(true).jersey;
-  ctx.fillRect(W/2 - 4, H/2 + 26 - p * 56, 8, 8);
-  ctx.fillRect(W/2 - 4, H/2 - 30 + p * 56, 8, 8);
+  const runAnim = fs.battersRunning ? p * 24 : 0;
+  const batKit = getKitColors(true);
+  const bowlKit = getKitColors(false);
+  drawMiniTopDownPlayer(W/2 - 6, H/2 + 28 - p * 56, batKit, runAnim, true, null);
+  drawMiniTopDownPlayer(W/2 + 6, H/2 - 28 + p * 56, batKit, runAnim, true, null);
 
-  // Fielders
-  fs.fielders.forEach(f => {
-    ctx.fillStyle = f.role === 'chaser' ? COL.gold : f.role === 'backup' ? '#5BC0EB' : getKitColors(false).jersey;
-    ctx.beginPath(); ctx.arc(f.x, f.y, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.stroke();
+  // Animated fielders sorted by Y for proper overlap depth
+  const sortedFielders = [...fs.fielders].sort((a, b) => a.y - b.y);
+  sortedFielders.forEach(f => {
+    const ring = f.role === 'chaser' ? COL.gold : f.role === 'backup' ? '#5BC0EB' : null;
+    drawMiniTopDownPlayer(f.x, f.y, bowlKit, f.anim, false, ring);
   });
 
-  // Ball
+  // Ball shadow & ball in flight/ground
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(fs.bx, fs.by + 2, 5, 3, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = match.isWhiteBall ? COL.ballWhite : COL.ballRed;
@@ -1719,10 +1795,10 @@ cv.addEventListener('pointerdown', e => {
   const r = cv.getBoundingClientRect();
   const cx = (e.clientX - r.left) * (W / r.width);
   const cy = (e.clientY - r.top) * (H / r.height);
-  if (cy >= 116 && cy <= 330) {
+  if (cy >= 112 && cy <= 420) {
     const mirror = camEnd === 'bowler' ? -1 : 1;
     input.bowlX = Math.max(-55, Math.min(55, (cx - W / 2) * mirror));
-    input.bowlLen = Math.max(0.35, Math.min(0.92, Math.sqrt((cy - 116) / (318 - 116))));
+    input.bowlLen = Math.max(0.32, Math.min(0.95, (cy - 112) / (434 - 112)));
   }
 });
 
