@@ -16,6 +16,15 @@
     --red: #C83E37;
     --blue: #2C6BA0;
   }
+  .ov-balls { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+  .ov-balls i { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; font-style: normal; font-size: 10px; font-weight: bold; background: #1d4d32; color: #f3ebd8; border: 1px solid #c9981a; }
+  .ov-balls i.b4 { background: #2c6ba0; color: #fff; }
+  .ov-balls i.b6 { background: #8a3ae0; color: #fff; }
+  .ov-balls i.bw { background: #d8402f; color: #fff; }
+  .ov-balls i.bx { background: #c9981a; color: #0d1f14; }
+  #pad-bowl { padding: 4px 8px; gap: 6px; }
+  #pad-bowl .cbtn { padding: 3px 5px; font-size: 9px; min-width: 34px; }
+  #pad-bowl .btn { padding: 4px 10px; font-size: 11px; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
@@ -199,6 +208,15 @@
   .small { font-size: 11px; color: #3A4236; }
   .meter-bar { height: 10px; background: #1B2118; border: 1px solid var(--gold); position: relative; width: 140px; }
   .meter-fill { height: 100%; background: var(--gold); }
+
+  function setFieldPreset(p) {
+  fieldPreset = p;
+  ['ring', 'atk', 'deep'].forEach(k => {
+    const el = document.getElementById('fp-' + k);
+    if (el) el.classList.toggle('sel', k === p);
+  });
+  if (typeof playSfx === 'function') playSfx('click');
+}
 </style>
 </head>
 <body>
@@ -208,15 +226,23 @@
   <!-- ACTIVE MATCH HUD -->
   <div id="hud" class="overlay hidden">
     <div id="hud-top">
-      <div class="scoreboard interactive" id="sb">
-        <div class="flex-between">
-          <span class="score-main" id="sb-score">IND 0/0 (0.0)</span>
-          <span class="badge" id="sb-format">T20</span>
-        </div>
-        <div id="sb-sub">BAT: R. Sharma 0(0)* | V. Kohli 0(0)</div>
-        <div id="sb-bowl">BOWL: J. Bumrah 0-0 (0.0) • Ball 0ov</div>
-        <div id="sb-extra" class="small" style="color:var(--gold);">Target: — | CRR: 0.00 | Sight: 50%</div>
-      </div>
+    <div id="hud-score">
+      <span id="hud-bat-team">IND</span> <span id="hud-runs">0/0</span> <span id="hud-overs">(0.0)</span>
+      <span class="ov-balls" id="hud-ov-balls"></span>
+      <span id="hud-target" style="color:#c9981a;margin-left:6px"></span>
+    </div>
+    <div id="hud-matchup">
+      <span id="hud-striker">Striker 0(0)*</span> | <span id="hud-bowler">Bowler 0-0</span>
+    </div>
+    <div id="hud-btns">
+      <button class="btn" style="padding:3px 7px;font-size:10px" onclick="cycleTimeOfDay()">☀ DAY</button>
+      <button class="btn" style="padding:3px 7px;font-size:10px" id="btn-sfx" onclick="toggleSfx()">🔊</button>
+      <button class="btn" style="padding:3px 7px;font-size:10px" onclick="toggleCamera()">CAM</button>
+      <button class="btn" style="padding:3px 7px;font-size:10px" onclick="openModal('modal-score')">CARD</button>
+      <button class="btn btn-red" style="padding:3px 7px;font-size:10px" onclick="pauseGame()">II</button>
+    </div>
+    </div>
+
       <div class="hud-right interactive">
         <button class="pill gold" id="btn-cam" title="Toggle Camera End">CAM: BATTER</button>
         <button class="pill" id="btn-role-sim" title="Quick-sim ball when non-striker" style="display:none;">SIM BALL</button>
@@ -276,7 +302,8 @@
       </div>
 
       <!-- BOWLING PAD (when user is bowling) -->
-      <div class="pad interactive hidden" id="pad-bowl" style="margin:0 auto;flex-direction:row;align-items:center;gap:10px;">
+            <!-- BOWLING PAD (when user is bowling) -->
+      <div class="pad interactive hidden" id="pad-bowl" style="margin:0 auto;flex-direction:row;align-items:center;gap:8px;padding:4px 8px;">
         <div>
           <div class="pad-title">LINE &amp; LENGTH (TAP PITCH)</div>
           <div class="dpad-row">
@@ -285,9 +312,12 @@
             <button class="cbtn" id="bp-d">FULL</button>
             <button class="cbtn" id="bp-r">▶</button>
           </div>
-          <div class="dpad-row" style="margin-top:4px;">
+          <div class="dpad-row" style="margin-top:3px;">
             <button class="cbtn sel" id="side-over">OVER</button>
             <button class="cbtn" id="side-round">ROUND</button>
+            <button class="cbtn sel" id="fp-ring" onclick="setFieldPreset('ring')">RING</button>
+            <button class="cbtn" id="fp-atk" onclick="setFieldPreset('atk')">ATK</button>
+            <button class="cbtn" id="fp-deep" onclick="setFieldPreset('deep')">DEEP</button>
           </div>
         </div>
         <div>
@@ -297,12 +327,10 @@
         <div>
           <div class="pad-title">RELEASE METER</div>
           <div class="meter-bar"><div class="meter-fill" id="rel-fill" style="width:0%"></div></div>
-          <button class="btn gold" id="btn-bowl-go" style="width:100%;margin-top:4px;">BOWL / LOCK</button>
+          <button class="btn gold" id="btn-bowl-go" style="width:100%;margin-top:3px;padding:4px 10px;font-size:11px;">BOWL / LOCK</button>
         </div>
       </div>
-    </div>
-  </div>
-
+      
   <!-- MAIN MENU -->
   <div id="menu-modal" class="modal-wrap">
     <div class="card">
@@ -864,9 +892,12 @@ function initTopDownFielding(angle, power, isLoft, isEdge) {
   const vx = Math.sin(angle) * (120 + power * 185);
   const vy = -Math.cos(angle) * (80 + power * 115);
 
-  const fielders = FIELDER_RING.map((p, idx) => ({
-    id: idx, x: W/2 + p.x, y: H/2 + p.y, role: 'idle', anim: 0
-  }));
+  const activeRing = (typeof FIELD_PRESETS !== 'undefined' && FIELD_PRESETS[fieldPreset]) || FIELDER_RING;
+  const fielders = [
+    ...activeRing.map((p, idx) => ({ id: idx, x: W/2 + p.x, y: H/2 + p.y, role: 'idle', anim: 0 })),
+    { id: 9,  x: W/2 + 8,  y: H/2 + 52, role: 'idle', anim: 0 }, // Wicketkeeper
+    { id: 10, x: W/2 - 12, y: H/2 - 46, role: 'idle', anim: 0 }  // Bowler follow-through
+  ];
 
   // Simulate the ball's actual trajectory to find where it stops or crosses the rope
   let simX = W/2, simY = H/2 + 26, simZ = isLoft ? 10 : 0;
