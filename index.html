@@ -1155,16 +1155,30 @@ function update(dt) {
 
   if (state === STATES.BOWLER_RUNUP) {
     stateTimer -= dt;
-    const p = 1 - Math.max(0, stateTimer / 0.72);
-    bowlerPos.y = 66 + p * 46;
-    bowlerPos.scale = 0.42 + p * 0.24;
-    bowlerPos.frame = Math.floor(p * 8);
+    const p = 1 - Math.max(0, stateTimer / 1.15);
+    bowlerPos.y = 32 + p * 80;
+    bowlerPos.scale = 0.34 + p * 0.24;
+    bowlerPos.frame = Math.floor(p * 12);
     if (stateTimer <= 0) state = STATES.BALL_IN_FLIGHT;
     return;
   }
 
   if (state === STATES.BALL_IN_FLIGHT && ball) {
     ball.t += dt / ball.duration;
+    const bounceY = 112 + (434 - 112) * ball.pitchT;
+
+    if (ball.t < ball.pitchT) {
+      const f = ball.t / ball.pitchT;
+      ball.x = ball.startX + (ball.pitchX - ball.startX) * f + ball.airSwing * Math.sin(f * Math.PI);
+      ball.y = 112 + (bounceY - 112) * f;
+      ball.z = 26 * (1 - f) + 18 * Math.sin(f * Math.PI) * (ball.arch.includes('spin') ? 1.5 : 0.7);
+    } else {
+      ball.pitched = true;
+      const f = (ball.t - ball.pitchT) / Math.max(0.05, 1 - ball.pitchT);
+      ball.x = ball.pitchX + ball.spinTurn * f;
+      ball.y = bounceY + (438 - bounceY) * f;
+      ball.z = Math.max(4, (ball.varName === 'BOUNCER' ? 38 : ball.varName === 'YORKER' ? 6 : 18) * match.pitchMod.bounce * (1 - f * 0.25));
+    }
 
     // AI Batting whenever user is fielding (your overs + teammates' overs)
     if (!match.userBatting && !ball.hit && !ball.left && ball.t >= 0.88) {
@@ -1293,14 +1307,20 @@ function drawPlayerSprite(x, y, scale, kit, animFrame, isBowler = false, translu
   ctx.fillRect(-8 * s, -62 * s, 16 * s, 14 * s);
   // Bat if batter
   if (!isBowler) {
+    const progress = batterAnim.swinging ? (1 - batterAnim.timer / 0.55) : 0;
+    const batAngle = batterAnim.swinging
+      ? (progress < 0.25 ? -1.4 : -1.4 + (progress - 0.25) * 3.6) // Backlift -> Full Follow-through
+      : 0.35;
+    const leanX = input.foot === 'advance' ? -4 : input.foot === 'back' ? 3 : 0;
     ctx.fillStyle = '#D8AE68';
     ctx.save();
-    ctx.translate(10 * s, -30 * s);
-    ctx.rotate(batterAnim.swinging ? -0.9 : 0.25);
-    ctx.fillRect(-3 * s, 0, 6 * s, 32 * s);
+    ctx.translate((8 + leanX) * s, -30 * s);
+    ctx.rotate(batAngle);
+    ctx.fillRect(-3 * s, -2 * s, 6 * s, 34 * s);
+    ctx.fillStyle = '#8C5828';
+    ctx.fillRect(-2 * s, -10 * s, 4 * s, 9 * s); // Bat handle
     ctx.restore();
   }
-  ctx.restore();
 }
 
 function renderDeliveryView() {
@@ -1354,25 +1374,27 @@ function renderDeliveryView() {
   // Crouching keeper behind near stumps
   drawPlayerSprite(W / 2 + 22 * mirror, 492, 0.92, bowlKit, 0, true, camEnd === 'batter');
 
-  // Feedback Gauges (Handle-to-Toe & Early-to-Late)
+  // Feedback Gauges (Bottom Center)
   if (lastOutcome.showGauge) {
-    ctx.fillStyle = 'rgba(13,47,29,0.92)';
-    ctx.fillRect(W/2 - 150, 62, 300, 44);
-    ctx.strokeStyle = COL.gold; ctx.lineWidth = 2;
-    ctx.strokeRect(W/2 - 150, 62, 300, 44);
-    ctx.fillStyle = COL.cream; ctx.font = 'bold 11px monospace';
-    ctx.fillText(lastOutcome.label, W/2 - 140, 78);
-    ctx.fillStyle = COL.gold;
-    ctx.fillText(lastOutcome.detail, W/2 - 10, 78);
-    // Sweet spot bar
-    ctx.fillStyle = '#333'; ctx.fillRect(W/2 - 140, 86, 120, 8);
-    ctx.fillStyle = '#48C774'; ctx.fillRect(W/2 - 100, 86, 40, 8);
-    ctx.fillStyle = COL.gold; ctx.fillRect(W/2 - 140 + lastOutcome.gaugePos * 116, 84, 4, 12);
-    // Timing bar
-    ctx.fillStyle = '#333'; ctx.fillRect(W/2 + 20, 86, 120, 8);
-    ctx.fillStyle = '#48C774'; ctx.fillRect(W/2 + 64, 86, 32, 8);
-    ctx.fillStyle = COL.gold; ctx.fillRect(W/2 + 20 + lastOutcome.timingPos * 116, 84, 4, 12);
-  }
+      ctx.fillStyle = 'rgba(13,47,29,0.92)';
+      ctx.fillRect(W/2 - 150, 478, 300, 44);
+      ctx.strokeStyle = COL.gold; ctx.lineWidth = 2;
+      ctx.strokeRect(W/2 - 150, 478, 300, 44);
+      ctx.fillStyle = COL.cream; ctx.font = 'bold 11px monospace';
+      ctx.fillText(lastOutcome.label, W/2 - 140, 494);
+      ctx.fillStyle = COL.gold;
+      ctx.fillText(lastOutcome.detail, W/2 - 10, 494);
+    
+      // Sweet spot bar
+      ctx.fillStyle = '#333'; ctx.fillRect(W/2 - 140, 502, 120, 8);
+      ctx.fillStyle = '#48C774'; ctx.fillRect(W/2 - 100, 502, 40, 8);
+      ctx.fillStyle = COL.gold; ctx.fillRect(W/2 - 140 + lastOutcome.gaugePos * 116, 500, 4, 12);
+    
+      // Timing bar
+      ctx.fillStyle = '#333'; ctx.fillRect(W/2 + 20, 502, 120, 8);
+      ctx.fillStyle = '#48C774'; ctx.fillRect(W/2 + 64, 502, 32, 8);
+      ctx.fillStyle = COL.gold; ctx.fillRect(W/2 + 20 + lastOutcome.timingPos * 116, 500, 4, 12);
+    }
 
   // Umpire Signal Badge
   if (umpireSignal) {
